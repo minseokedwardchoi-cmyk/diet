@@ -476,19 +476,22 @@ details[open] summary::after{content:"접기"}
   function dayLights(meals, dayTs, st, dayType, isToday) {
     const T = dayTotals(meals, dayTs);
     const kcal = dayType === 't' ? st.kcalT : st.kcalR, sat = (kcal * st.satPct) / 100 / 9;
-    const cap = (v, lim) => (v > lim ? 'crit' : v >= lim * 0.85 ? 'warn' : 'good');
-    const floor = (v, goal) => (isToday ? (v >= goal ? 'good' : 'wait') : v >= goal * 0.95 ? 'good' : v >= goal * 0.75 ? 'warn' : 'crit');
-    const kc = isToday ? (T.k > kcal * 1.1 ? 'crit' : T.k > kcal * 1.0 ? 'warn' : 'wait') : T.k > kcal * 1.2 ? 'crit' : T.k > kcal * 1.08 || T.k < kcal * 0.7 ? 'warn' : T.k < kcal * 0.5 ? 'crit' : 'good';
+    // 한도형(포화지방·나트륨): 90% 미만 양호, 90~115% 주의, 115% 초과만 초과
+    const cap = (v, lim) => (v > lim * 1.15 ? 'crit' : v >= lim * 0.9 ? 'warn' : 'good');
+    // 목표형(단백질·식이섬유): 90% 이상 양호, 60~90% 주의, 60% 미만 부족
+    const floor = (v, goal) => (isToday ? (v >= goal * 0.9 ? 'good' : 'wait') : v >= goal * 0.9 ? 'good' : v >= goal * 0.6 ? 'warn' : 'crit');
+    // 칼로리: 너무 적게 먹은 날은 기록 누락일 수 있어 주의까지만, 많이 넘길 때만 초과
+    const kc = isToday ? (T.k > kcal * 1.2 ? 'crit' : T.k > kcal * 1.08 ? 'warn' : 'wait') : T.k > kcal * 1.2 ? 'crit' : T.k > kcal * 1.08 || T.k < kcal * 0.7 ? 'warn' : 'good';
     const rows = [
-      { key: 'k', label: '칼로리', lv: T.n ? kc : 'wait', val: Math.round(T.k), goal: kcal, unit: 'kcal' },
+      { key: 'k', label: '칼로리', core: true, lv: T.n ? kc : 'wait', val: Math.round(T.k), goal: kcal, unit: 'kcal' },
       { key: 'p', label: '단백질', lv: T.n ? floor(T.p, st.protein) : 'wait', val: Math.round(T.p), goal: st.protein, unit: 'g' },
-      { key: 'sf', label: '포화지방', lv: T.n ? cap(T.sf, sat) : 'wait', val: Math.round(T.sf * 10) / 10, goal: Math.round(sat * 10) / 10, unit: 'g', capped: true },
-      { key: 'na', label: '나트륨', lv: T.n ? cap(T.na, st.sodium) : 'wait', val: Math.round(T.na), goal: st.sodium, unit: 'mg', capped: true },
+      { key: 'sf', label: '포화지방', core: true, lv: T.n ? cap(T.sf, sat) : 'wait', val: Math.round(T.sf * 10) / 10, goal: Math.round(sat * 10) / 10, unit: 'g', capped: true },
+      { key: 'na', label: '나트륨', core: true, lv: T.n ? cap(T.na, st.sodium) : 'wait', val: Math.round(T.na), goal: st.sodium, unit: 'mg', capped: true },
       { key: 'fi', label: '식이섬유', lv: T.n ? floor(T.fi, st.fiber) : 'wait', val: Math.round(T.fi), goal: st.fiber, unit: 'g' },
     ];
-    const order = { crit: 3, warn: 2, good: 1, wait: 0 };
-    const worst = rows.reduce((a, r) => (order[r.lv] > order[a] ? r.lv : a), 'wait');
-    const overall = T.n === 0 ? 'none' : worst === 'wait' ? 'wait' : worst;
+    // 하루 색: 칼로리·포화지방·나트륨 중 하나가 초과면 빨강. 단백질·식이섬유 부족이나 '주의'가 여러 개면 노랑. 그 외 초록.
+    const nWarn = rows.filter((r) => r.lv === 'warn').length, coreCrit = rows.some((r) => r.core && r.lv === 'crit'), softCrit = rows.some((r) => !r.core && r.lv === 'crit');
+    const overall = T.n === 0 ? 'none' : coreCrit ? 'crit' : (softCrit || nWarn >= 2) ? 'warn' : rows.every((r) => r.lv === 'wait') ? 'wait' : 'good';
     return { rows, overall, T, kcal };
   }
   // 끼니 하나의 신호등: 하루 한도에서 이 끼니가 차지하는 몫으로 본다.
@@ -1238,8 +1241,8 @@ details[open] summary::after{content:"접기"}
       el('span', { class: 'ln', text: r.label + (r.capped ? ' (상한)' : '') }),
       el('span', { class: 'lv', text: nf(r.val) + ' / ' + nf(r.goal) + r.unit }),
       el('span', { class: 'track', role: 'img', 'aria-label': r.label + ' ' + Math.round((r.val / r.goal) * 100) + '%' }, el('span', { class: 'fill ' + (r.lv === 'wait' ? '' : r.lv), style: 'width:' + Math.min(100, (r.val / r.goal) * 100) + '%' })),
-      lvChip(r.lv)))));
-    host.append(el('p', { class: 'sub hnote', text: isToday ? '오늘은 아직 진행 중이라 칼로리·단백질·식이섬유는 목표를 채우기 전까지 "진행 중"으로 보여요. 포화지방·나트륨은 한도를 넘으면 바로 표시돼요.' : '칼로리는 목표의 약 70~108%면 양호, 단백질과 식이섬유는 목표의 95% 이상이면 양호, 포화지방과 나트륨은 한도의 85% 미만이면 양호예요.' }));
+      lvChip(r.lv, r.lv === 'crit' && !r.capped && r.key !== 'k' ? '부족' : null)))));
+    host.append(el('p', { class: 'sub hnote', text: isToday ? '오늘은 아직 진행 중이라 칼로리·단백질·식이섬유는 목표를 채우기 전까지 "진행 중"으로 보여요.' : '하루 색은 칼로리·포화지방·나트륨 중 하나라도 크게 넘으면 빨강, 단백질·식이섬유가 모자라거나 "주의"가 둘 이상이면 노랑이에요. 한도형(포화지방·나트륨)은 한도의 90% 미만 양호, 115% 넘으면 초과예요. 단백질·식이섬유는 목표의 90% 이상 양호, 60% 미만이면 부족이에요.' }));
     const day = meals.filter((m) => m.ts >= d && m.ts < d + DAYMS).sort((a, b) => a.ts - b.ts);
     host.append(el('ul', { class: 'tl' }, day.map((m) => mealRow(m, false))));
   }
