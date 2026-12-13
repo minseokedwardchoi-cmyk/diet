@@ -377,11 +377,11 @@ details[open] summary::after{content:"접기"}
   const FOODS = CURATED.concat(DBROWS.map(mk).filter((f) => f.kw[0].length >= 2 && !curKw.has(f.kw[0]) && !curKw.has(f.name.replace(/\s+/g, ''))));
   FOODS.forEach((f) => { f.m = slotsFor(f); f.fam = famOf(f.name); });
 
-  const DEFAULTS = { kcalT: 2300, kcalR: 2000, protein: 150, sodium: 2000, satPct: 7, fiber: 25, cheatLimit: 2 };
+  const DEFAULTS = { v: 2, kcalT: 2300, kcalR: 2000, protein: 150, sodium: 2300, satPct: 7, fiber: 25, cheatLimit: 2 };
   // 일반식일·치팅일은 다이어트일(위 기본값)보다 목표를 넉넉하게 둔다. 칼로리는 유지 소비량 안팎, 치팅일은 그보다 조금 위.
   DEFAULTS.plans = {
-    general: { kcalT: 2600, kcalR: 2200, protein: 140, sodium: 2300, satPct: 8, fiber: 25 },
-    cheat: { kcalT: 3000, kcalR: 2600, protein: 120, sodium: 3000, satPct: 12, fiber: 15 },
+    general: { kcalT: 2600, kcalR: 2200, protein: 140, sodium: 3000, satPct: 9, fiber: 20 },
+    cheat: { kcalT: 3000, kcalR: 2600, protein: 120, sodium: 3500, satPct: 14, fiber: 15 },
   };
   const PLANNAME = { diet: '다이어트일', general: '일반식일', cheat: '치팅일' };
   // 그날의 계획(plan)에 맞는 목표 값
@@ -495,24 +495,24 @@ details[open] summary::after{content:"접기"}
     return { rows, overall, T, kcal };
   }
   // 끼니 하나의 신호등: 하루 한도에서 이 끼니가 차지하는 몫으로 본다.
-  function mealLight(m, st, dayType) {
+  function mealLight(m, st, dayType, plan) {
     const kcal = dayType === 't' ? st.kcalT : st.kcalR, sat = (kcal * st.satPct) / 100 / 9;
-    if (m.meal === 's') return m.k > 400 || m.sf > sat * 0.3 ? 'warn' : 'good';
-    if (m.sf > sat * 0.5 || m.na > st.sodium * 0.7 || m.k > kcal * 0.55) return 'crit';
-    if (m.sf > sat * 0.33 || m.na > st.sodium * 0.5 || m.k > kcal * 0.45 || m.ch === 2) return 'warn';
+    const x = plan && plan !== 'diet' ? 1.4 : 1; // 일반식·치팅일은 한 끼가 하루 한도에서 차지하는 몫을 더 넉넉하게 본다
+    if (m.meal === 's') return m.k > 400 * x || m.sf > sat * 0.3 * x ? 'warn' : 'good';
+    if (m.sf > sat * 0.7 * x || m.na > st.sodium * 0.8 * x || m.k > kcal * 0.6 * x) return 'crit';
+    if (m.sf > sat * 0.5 * x || m.na > st.sodium * 0.6 * x || m.k > kcal * 0.5 * x || (!plan || plan === 'diet') && m.ch === 2) return 'warn';
     return 'good';
   }
-
   function budget(st, dayType, totals, meal) {
     const kcal = dayType === 't' ? st.kcalT : st.kcalR;
     const satLimit = (kcal * st.satPct) / 100 / 9;
-    const logged = ['b', 'l', 'd'].filter((x) => totals.meals.has(x)).length;
-    const mealsLeft = Math.max(1, 3 - logged);
+    // 남은 끼니 = 지금 고르는 끼니부터 저녁까지 (이미 지난 아침을 안 먹었다고 그 몫을 저녁에 몰아주지 않되, 저녁이면 남은 한도를 다 쓴다)
+    const idx = ['b', 'l', 'd'].indexOf(meal), mealsLeft = idx < 0 ? 1 : 3 - idx;
     const remK = Math.max(0, kcal - totals.k), remP = Math.max(0, st.protein - totals.p);
     const remSat = Math.max(0, satLimit - totals.sf), remNa = Math.max(0, st.sodium - totals.na);
-    let tK = Math.max(350, remK / mealsLeft), tP = Math.max(25, remP / mealsLeft);
+    let tK = clamp(remK / mealsLeft, 350, 1000), tP = Math.max(25, remP / mealsLeft);
     if (meal === 's') { tK = clamp(remK * 0.2, 150, 250); tP = clamp(remP * 0.2, 10, 25); }
-    return { kcal, satLimit, remK, remP, remSat, remNa, mealsLeft, tK, tP, sfPer: Math.max(3, remSat / mealsLeft), naPer: Math.max(500, remNa / mealsLeft) };
+    return { kcal, satLimit, remK, remP, remSat, remNa, mealsLeft, tK, tP, sfPer: Math.max(4, remSat / mealsLeft), naPer: Math.max(700, remNa / mealsLeft) };
   }
 
   function fit(mode, f, b) {
@@ -524,11 +524,18 @@ details[open] summary::after{content:"접기"}
     const nas = clamp(1 - Math.max(0, f.na / (b.naPer * 1.5) - 1) * 0.7, 0, 1);
     const fis = clamp(f.fi / 6, 0, 1);
     if (mode === 'diet') { const pd = clamp(((f.p / Math.max(f.k, 1)) * 100) / 10, 0, 1); return 0.28 * pt + 0.25 * pd + 0.15 * kc + 0.12 * sfs + 0.14 * nas + 0.06 * fis; }
-    return 0.3 * pt + 0.25 * kc + 0.15 * sfs + 0.15 * nas + 0.15 * fis;
+    // 일반식: 남은 칼로리·포화지방·나트륨을 넘기지 않는 선에서 최대한 채우는 쪽을 좋게 본다. 식이섬유·단백질은 가볍게만 본다.
+    const use = ratio < 0.8 ? ratio / 0.8 : ratio <= 1.15 ? 1 : Math.max(0, 1 - (ratio - 1.15) * 1.5);
+    const sfOk = f.sf <= b.sfPer ? 1 : clamp(1 - ((f.sf - b.sfPer) / Math.max(b.sfPer, 5)) * 0.8, 0, 1);
+    const naOk = f.na <= b.naPer ? 1 : clamp(1 - ((f.na - b.naPer) / Math.max(b.naPer, 800)) * 0.8, 0, 1);
+    return 0.4 * use + 0.22 * sfOk + 0.2 * naOk + 0.18 * (0.4 + 0.6 * pt);
   }
 
+  // 다이어트식(샐러드·닭가슴살·포케 등)은 일반식·치팅 추천에서 뺀다. 그런 걸 먹을 거면 다이어트를 눌렀을 테니까.
+  const DIETY = /샐러드|닭가슴살|포케|프로틴|단백질|곤약|저칼로리|다이어트|두부면|오트밀|그릭|월남쌈|연어샐|스무디|쉐이크|셰이크/;
   function allowed(f, mode, meal, setting, loose) {
     const snack = f.st.includes('S');
+    if (meal !== 's' && mode !== 'diet' && DIETY.test(f.name)) return false;
     if (meal === 's' ? !snack : snack) return false;
     if (setting !== 'any' && !f.st.includes(setting)) return false;
     if (!loose && meal !== 's' && mode !== 'cheat' && f.ch > 1) return false;
@@ -821,7 +828,15 @@ details[open] summary::after{content:"접기"}
   function lsWrite() { try { localStorage.setItem('dietdash.v1', JSON.stringify({ meals: S.meals, settings: S.settings, mode: S.mode, ov: S.ov, plans: S.plans })); } catch (e) { /* 저장소 없음 */ } }
   function applyCfg(c) {
     if (!c) return;
-    if (c.settings) S.settings = Object.assign({}, D.DEFAULTS, c.settings);
+    if (c.settings) {
+      const saved = Object.assign({}, c.settings);
+      if (!saved.v || saved.v < 2) {
+        // 기본값이 바뀐 항목(나트륨 2,000→2,300, 일반식·치팅 목표)은 예전 기본값 그대로였다면 새 기본값으로 바꾼다
+        if (saved.sodium === 2000) delete saved.sodium;
+        delete saved.plans; delete saved.v;
+      }
+      S.settings = Object.assign({}, D.DEFAULTS, saved);
+    }
     if (c.plans && typeof c.plans === 'object') S.plans = Object.assign({}, c.plans);
     // 오늘의 계획: 오늘 골라 둔 게 있으면 그것, 없으면 다이어트(새 날은 기본으로 시작)
     S.mode = MODES[S.plans[dateStr(Date.now())]] ? S.plans[dateStr(Date.now())] : 'diet';
@@ -1205,7 +1220,7 @@ details[open] summary::after{content:"접기"}
     const da = D.daysAgo(m.ts, Date.now()), t = new Date(m.ts);
     const dl = da === 0 ? '오늘' : da === 1 ? '어제' : da === 2 ? '그제' : (t.getMonth() + 1) + '/' + t.getDate();
     const dayType = D.defaultDayType(m.ts) === 't' ? 't' : 'r';
-    const lv = D.mealLight(m, effSt(m.ts), da === 0 ? S.dayType : dayType);
+    const lv = D.mealLight(m, effSt(m.ts), da === 0 ? S.dayType : dayType, planOf(m.ts));
     return el('li', null,
       el('div', { class: 'when' }, withDate ? dl : D.MEALNAME[m.meal], withDate ? el('br') : null, withDate ? D.MEALNAME[m.meal] : null),
       el('div', null, el('div', { class: 'nm' }, m.name, lvChip(lv, MLABEL[lv]), m.portion && m.portion !== 1 ? el('span', { class: 'tag', style: 'margin-left:6px', text: '×' + m.portion }) : null, m.team ? el('span', { class: 'tag', style: 'margin-left:6px', text: '팀 점심' }) : null, m.place ? el('span', { class: 'tag', style: 'margin-left:6px', text: '📍 ' + m.place }) : null), el('div', { class: 'meta', text: nf(m.k) + 'kcal · 단백질 ' + m.p + 'g · 포화지방 ' + m.sf + 'g · 나트륨 ' + nf(m.na) + 'mg' })),
