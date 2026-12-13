@@ -694,6 +694,29 @@ details[open] summary::after{content:"접기"}
         if (p2.length) pool = p2; else placeNote = '이 식당 종류에 맞는 메뉴를 찾지 못해서 전체에서 골랐어요.';
       }
     }
+    // 같은 날 이미 먹은 종류(양식·중식 등 같은 갈래, 같은 음식, 면 요리, 한식의 같은 주재료)는 다른 끼니에 다시 추천하지 않는다.
+    let dayNote = null;
+    if (meal !== 's') {
+      const d0 = startOfDay(now), ate = meals.filter((m) => m.meal !== 's' && m.meal !== meal && m.ts >= d0 && m.ts < d0 + DAY);
+      if (ate.length) {
+        const CUX = ['양식', '중식', '일식', '분식', '동남아'];
+        const cus = new Set(ate.map((m) => m.cu).filter((c) => CUX.includes(c)));
+        const fams = new Set(ate.map((m) => famOf(m.name)));
+        const noodle = ate.some((m) => m.me === '면');
+        const prs = new Set(ate.filter((m) => m.cu === '한식' && m.pr && m.pr !== '없음').map((m) => m.pr));
+        const rule = (lv) => (f) => {
+          if (fams.has(f.fam)) return false;
+          if (lv >= 1 && cus.has(f.cu)) return false;
+          if (lv >= 2 && noodle && f.me === '면') return false;
+          if (lv >= 3 && f.cu === '한식' && prs.has(f.pr)) return false;
+          return true;
+        };
+        for (const lv of [3, 2, 1, 0]) {
+          const p3 = pool.filter(rule(lv));
+          if (p3.length >= 6 || lv === 0) { if (lv < 3 && p3.length < pool.length) dayNote = '오늘 먹은 종류와 겹치는 메뉴는 뺐어요.'; else if (p3.length < pool.length) dayNote = '오늘 먹은 종류와 겹치는 메뉴는 뺐어요.'; if (p3.length) pool = p3; break; }
+        }
+      }
+    }
     const limitReached = mode === 'cheat' && meal !== 's' && cheatUsed >= settings.cheatLimit;
     if (limitReached) { const light = pool.filter((f) => f.ch === 1); if (light.length >= 3) pool = light; }
     ctx.limitReached = limitReached;
@@ -754,7 +777,7 @@ details[open] summary::after{content:"접기"}
       if (c.f.na > Math.max(B.remNa * 0.7, 1500)) c.pills.push({ t: '나트륨 많음', lv: 'warn' });
       if (c.over) c.pills.push({ t: '이번 주 치팅 한도 초과', lv: 'crit' });
     });
-    return { picks: picked, budget: B, totals, relaxed, cheatUsed, limitReached, types, teamOn, placeNote };
+    return { picks: picked, budget: B, totals, relaxed, cheatUsed, limitReached, types, teamOn, placeNote, dayNote };
   }
 
   function demoMeals(now) {
@@ -1151,6 +1174,7 @@ details[open] summary::after{content:"접기"}
     const notes = [];
     if (r.limitReached) notes.push('이번 주 치팅 한도에 도달해서 가벼운 메뉴 위주로 골랐어요.');
     if (r.placeNote) notes.push(r.placeNote);
+    if (r.dayNote) notes.push(r.dayNote);
     if (r.relaxed) notes.push('고른 상황에 맞는 메뉴가 적어서 다른 상황의 메뉴도 포함했어요.');
     if (teamOn && S.setting === 'any') notes.push('팀 점심은 외식 메뉴 기준이에요.');
     if (S.mode === 'diet') notes.push('순위는 단백질 밀도와 단백질 목표 충족을 가장 크게, 그다음 칼로리, 포화지방, 나트륨, 식이섬유를 반영하고, 최근 식사 편중과 만족도는 보조로 봐요.');
