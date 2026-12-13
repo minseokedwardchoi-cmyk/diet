@@ -495,14 +495,14 @@ details[open] summary::after{content:"접기"}
     return { rows, overall, T, kcal };
   }
   // 끼니 하나의 신호등: 하루 한도에서 이 끼니가 차지하는 몫으로 본다.
-  function mealLight(m, st, dayType, plan) {
+  function mealLight(m, st, dayType) {
     const kcal = dayType === 't' ? st.kcalT : st.kcalR, sat = (kcal * st.satPct) / 100 / 9;
-    const x = plan && plan !== 'diet' ? 1.4 : 1; // 일반식·치팅일은 한 끼가 하루 한도에서 차지하는 몫을 더 넉넉하게 본다
-    if (m.meal === 's') return m.k > 400 * x || m.sf > sat * 0.3 * x ? 'warn' : 'good';
-    if (m.sf > sat * 0.7 * x || m.na > st.sodium * 0.8 * x || m.k > kcal * 0.6 * x) return 'crit';
-    if (m.sf > sat * 0.5 * x || m.na > st.sodium * 0.6 * x || m.k > kcal * 0.5 * x || (!plan || plan === 'diet') && m.ch === 2) return 'warn';
+    if (m.meal === 's') return m.k > 400 || m.sf > sat * 0.3 ? 'warn' : 'good';
+    if (m.sf > sat * 0.5 || m.na > st.sodium * 0.7 || m.k > kcal * 0.55) return 'crit';
+    if (m.sf > sat * 0.33 || m.na > st.sodium * 0.5 || m.k > kcal * 0.45 || m.ch === 2) return 'warn';
     return 'good';
   }
+
   function budget(st, dayType, totals, meal) {
     const kcal = dayType === 't' ? st.kcalT : st.kcalR;
     const satLimit = (kcal * st.satPct) / 100 / 9;
