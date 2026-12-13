@@ -375,7 +375,33 @@ details[open] summary::after{content:"접기"}
   const CURATED = RAW.map(mk);
   const curKw = new Set(); CURATED.forEach((f) => { curKw.add(f.name.replace(/\s+/g, '')); f.kw.forEach((k) => curKw.add(k)); });
   const FOODS = CURATED.concat(DBROWS.map(mk).filter((f) => f.kw[0].length >= 2 && !curKw.has(f.kw[0]) && !curKw.has(f.name.replace(/\s+/g, ''))));
-  FOODS.forEach((f) => { f.m = slotsFor(f); f.fam = famOf(f.name); });
+
+  // 같은 날 겹침을 막기 위한 음식 분류. 위에서부터 먼저 맞는 분류가 이긴다.
+  const CATS = [
+    ['도시락', (f) => /닭가슴살|프로틴|단백질|도시락|삼각김밥|컵밥|즉석|그릭|오트밀|요거트|요구르트/.test(f.name) && !/샐러드|샌드위치/.test(f.name)],
+    ['치킨', (f) => /치킨|닭강정|닭튀김|윙|봉\b|닭다리|후라이드|가라아게|징거|텐더|너겟|순살|양념(통닭|닭)/.test(f.name) && !/샐러드|샌드위치|버거|부리또|랩|까스|카츠|파니니|스파게티|파스타|리조또|카레/.test(f.name) && (/튀김|텐더|너겟|윙|봉\b/.test(f.name) || !/구이|조림|찜|볶음|데리야끼|\+ 밥/.test(f.name))],
+    ['피자', (f) => /피자/.test(f.name) && !/그라탕|김치볶음밥|떡볶이|닭발|봉\b/.test(f.name)],
+    ['버거', (f) => /버거/.test(f.name)],
+    ['샌드위치', (f) => /패스트리|브리오슈|파니니|크로크|샌드위치|토스트|머핀|베이글|크로와상|크루아상|샌드|랩\b|빵|와플|도넛|케이크/.test(f.name)],
+    ['샐러드·포케', (f) => /샐러드|포케/.test(f.name)],
+    ['돈까스', (f) => /돈까스|돈가스|카츠|생선까스|치킨까스|치즈까스|함박/.test(f.name)],
+    ['파스타', (f) => /파스타|스파게티|리조또|리조토|그라탕|라자냐|뇨끼/.test(f.name)],
+    ['회·초밥', (f) => /초밥|회\b|회덮밥|사시미|연어|참치회|물회|스시|포케|회 /.test(f.name) && !/회오리|회냉면|비빔냉면/.test(f.name)],
+    ['족발·보쌈', (f) => /족발|보쌈/.test(f.name)],
+    ['곱창·막창', (f) => /곱창|막창|대창|양대창|내장|닭발|순대볶음|오돌뼈/.test(f.name) || /곱창|막창/.test(f.name)],
+    ['아시안', (f) => f.cu === '동남아' || /쌀국수|팟타이|분짜|반미|카레|커리|나시고렝|똠얌|타코|부리토|케밥|인도/.test(f.name)],
+    ['중식', (f) => f.cu === '중식' || /짜장|짬뽕|탕수육|마라|꿔바로우|멘보샤|깐풍|유린기|양장피|딤섬|훠궈|볶음밥.*중/.test(f.name)],
+    ['일식', (f) => f.cu === '일식' || /우동|라멘|소바|규동|오야코|텐동|가츠동|야키|오코노미|타코야끼|덴푸라|나베/.test(f.name)],
+    ['고기구이', (f) => /삼겹|목살|갈비구이|소갈비|항정|갈매기|차돌|등심|안심스테이크|스테이크|불고기|제육|닭갈비|오리구이|오리로스|산적|바베큐|바비큐|구이/.test(f.name) && f.cu !== '일식' && f.pr !== '생선·해산물' && !/김밥|볶음밥|죽|생선|고등어|장어|삼치|갈치|조기|오징어|낙지|쭈꾸미|새우|전복|굴|가리비|조개|해물/.test(f.name)],
+    ['국밥·탕·찌개', (f) => f.me === '국물' || /국밥|탕\b|탕 |찌개|전골|국\b|국 |해장국|곰탕|설렁탕|순두부|샤브|미역국|감자탕|수제비|칼국수/.test(f.name)],
+    ['면', (f) => f.me === '면' || /국수|냉면|막국수|비빔면|라면|쫄면|볶음면|밀면/.test(f.name)],
+    ['분식', (f) => f.cu === '분식' || /떡볶이|김밥|순대|튀김|어묵|오뎅|라볶이|핫도그/.test(f.name)],
+    ['도시락', (f) => f.cu === '간편' || /도시락|삼각김밥|컵밥|즉석/.test(f.name)],
+    ['한식', (f) => f.cu === '한식' || f.cu === '' || f.cu == null],
+    ['스테이크·양식', (f) => f.cu === '양식'],
+  ];
+  const catOf = (f) => { const g = { name: String(f.name || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), cu: f.cu, me: f.me, pr: f.pr }; for (const [n, t] of CATS) if (t(g)) return n; return '기타'; };
+  FOODS.forEach((f) => { f.m = slotsFor(f); f.fam = famOf(f.name); f.cat = catOf(f); });
 
   const DEFAULTS = { v: 2, kcalT: 2300, kcalR: 2000, protein: 150, sodium: 2300, satPct: 7, fiber: 25, cheatLimit: 2 };
   // 일반식일·치팅일은 다이어트일(위 기본값)보다 목표를 넉넉하게 둔다. 칼로리는 유지 소비량 안팎, 치팅일은 그보다 조금 위.
@@ -694,27 +720,15 @@ details[open] summary::after{content:"접기"}
         if (p2.length) pool = p2; else placeNote = '이 식당 종류에 맞는 메뉴를 찾지 못해서 전체에서 골랐어요.';
       }
     }
-    // 같은 날 이미 먹은 종류(양식·중식 등 같은 갈래, 같은 음식, 면 요리, 한식의 같은 주재료)는 다른 끼니에 다시 추천하지 않는다.
+    // 같은 날 이미 먹은 분류(치킨·피자·파스타·한식 등)는 다른 끼니에 다시 추천하지 않는다.
     let dayNote = null;
     if (meal !== 's') {
       const d0 = startOfDay(now), ate = meals.filter((m) => m.meal !== 's' && m.meal !== meal && m.ts >= d0 && m.ts < d0 + DAY);
-      if (ate.length) {
-        const CUX = ['양식', '중식', '일식', '분식', '동남아'];
-        const cus = new Set(ate.map((m) => m.cu).filter((c) => CUX.includes(c)));
-        const fams = new Set(ate.map((m) => famOf(m.name)));
-        const noodle = ate.some((m) => m.me === '면');
-        const prs = new Set(ate.filter((m) => m.cu === '한식' && m.pr && m.pr !== '없음').map((m) => m.pr));
-        const rule = (lv) => (f) => {
-          if (fams.has(f.fam)) return false;
-          if (lv >= 1 && cus.has(f.cu)) return false;
-          if (lv >= 2 && noodle && f.me === '면') return false;
-          if (lv >= 3 && f.cu === '한식' && prs.has(f.pr)) return false;
-          return true;
-        };
-        for (const lv of [3, 2, 1, 0]) {
-          const p3 = pool.filter(rule(lv));
-          if (p3.length >= 6 || lv === 0) { if (lv < 3 && p3.length < pool.length) dayNote = '오늘 먹은 종류와 겹치는 메뉴는 뺐어요.'; else if (p3.length < pool.length) dayNote = '오늘 먹은 종류와 겹치는 메뉴는 뺐어요.'; if (p3.length) pool = p3; break; }
-        }
+      const cats = new Set(ate.map((m) => catOf(m)).filter((c) => c && c !== '기타'));
+      if (cats.size) {
+        const p3 = pool.filter((f) => !cats.has(f.cat));
+        if (p3.length >= 3) { if (p3.length < pool.length) dayNote = '오늘 먹은 분류(' + [...cats].join('·') + ')는 뺐어요.'; pool = p3; }
+        else dayNote = '오늘 먹은 분류를 빼면 남는 메뉴가 너무 적어서 전체에서 골랐어요.';
       }
     }
     const limitReached = mode === 'cheat' && meal !== 's' && cheatUsed >= settings.cheatLimit;
@@ -802,7 +816,7 @@ details[open] summary::after{content:"접기"}
     return out;
   }
 
-  g.DL = { CU, PR, ME, TA, DIMS, DIMNAME, DIMCATS, PRN, DAY, MEALNAME, FOODS, DEFAULTS, startOfDay, daysAgo, weekStart, defaultDayType, autoMeal, tsFor, mealFromFood, parseLog, stats, heatLevel, todayTotals, cheatsThisWeek, heavySatThisWeek, budget, recommend, demoMeals, findFood, clamp, TEAMCHIPS, parseTeamText, typeOf, placeFromCategory, PLACE_CHIPS, tsOn, scaleMeal, dayLights, dayTotals, mealLight, LABEL, planSettings, PLANNAME };
+  g.DL = { CU, PR, ME, TA, DIMS, DIMNAME, DIMCATS, PRN, DAY, MEALNAME, FOODS, DEFAULTS, startOfDay, daysAgo, weekStart, defaultDayType, autoMeal, tsFor, mealFromFood, parseLog, stats, heatLevel, todayTotals, cheatsThisWeek, heavySatThisWeek, budget, recommend, demoMeals, findFood, clamp, TEAMCHIPS, parseTeamText, typeOf, placeFromCategory, catOf, PLACE_CHIPS, tsOn, scaleMeal, dayLights, dayTotals, mealLight, LABEL, planSettings, PLANNAME };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
