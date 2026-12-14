@@ -171,6 +171,9 @@ details[open] summary::after{content:"접기"}
 .team input[type=text]{flex:1 1 240px;min-width:0;border:1px solid var(--axis);background:var(--surface);border-radius:9px;padding:8px 12px;min-height:40px}
 .tchips,.types{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .tchip{border:1px solid var(--axis);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;min-height:34px;color:var(--ink2)}
+.catbar{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.tchip.dim{opacity:.55}
+.tchip.ghostchip{border-style:dashed}
 .tchip.plus{background:var(--acc-soft);border-color:var(--acc-fill);color:var(--ink)}
 .tchip.minus{background:var(--crit-bg);border-color:var(--crit-fill);color:var(--crit);text-decoration:line-through}
 .type{border:1px solid var(--axis);background:var(--surface);border-radius:9px;padding:6px 12px;font-weight:700;min-height:36px}
@@ -400,6 +403,7 @@ details[open] summary::after{content:"접기"}
     ['한식', (f) => f.cu === '한식' || f.cu === '' || f.cu == null],
     ['스테이크·양식', (f) => f.cu === '양식'],
   ];
+  const CATNAMES = [...new Set(CATS.map((c) => c[0]))];
   const catOf = (f) => { const g = { name: String(f.name || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim(), cu: f.cu, me: f.me, pr: f.pr }; for (const [n, t] of CATS) if (t(g)) return n; return '기타'; };
   FOODS.forEach((f) => { f.m = slotsFor(f); f.fam = famOf(f.name); f.cat = catOf(f); });
 
@@ -720,9 +724,20 @@ details[open] summary::after{content:"접기"}
         if (p2.length) pool = p2; else placeNote = '이 식당 종류에 맞는 메뉴를 찾지 못해서 전체에서 골랐어요.';
       }
     }
+    // 사용자가 고른 분류만 추천한다(고른 게 없으면 전체). 이 경우 같은 날 분류 제외는 건너뛴다.
+    const want = new Set((ctx.wantCats || []).filter(Boolean));
+    let wantNote = null;
+    if (want.size && meal !== 's') {
+      let p4 = pool.filter((f) => want.has(f.cat));
+      if (p4.length < 3) {
+        const p5 = FOODS.filter((f) => want.has(f.cat) && allowed(f, mode, meal, 'any', true) && !excl.includes(f.name) && !minus.some((c) => c.test(f)));
+        if (p5.length > p4.length) { p4 = p5; wantNote = '고른 분류에는 지금 목적에 맞는 메뉴가 많지 않아서, 그중 나은 순으로 보여 드려요.'; }
+      }
+      if (p4.length) pool = p4; else wantNote = '고른 분류에 맞는 메뉴를 찾지 못해서 전체에서 골랐어요.';
+    }
     // 같은 날 이미 먹은 분류(치킨·피자·파스타·한식 등)는 다른 끼니에 다시 추천하지 않는다.
     let dayNote = null;
-    if (meal !== 's') {
+    if (meal !== 's' && !want.size) {
       const d0 = startOfDay(now), ate = meals.filter((m) => m.meal !== 's' && m.meal !== meal && m.ts >= d0 && m.ts < d0 + DAY);
       const cats = new Set(ate.map((m) => catOf(m)).filter((c) => c && c !== '기타'));
       if (cats.size) {
@@ -791,7 +806,7 @@ details[open] summary::after{content:"접기"}
       if (c.f.na > Math.max(B.remNa * 0.7, 1500)) c.pills.push({ t: '나트륨 많음', lv: 'warn' });
       if (c.over) c.pills.push({ t: '이번 주 치팅 한도 초과', lv: 'crit' });
     });
-    return { picks: picked, budget: B, totals, relaxed, cheatUsed, limitReached, types, teamOn, placeNote, dayNote };
+    return { picks: picked, budget: B, totals, relaxed, cheatUsed, limitReached, types, teamOn, placeNote, dayNote, wantNote };
   }
 
   function demoMeals(now) {
@@ -816,7 +831,7 @@ details[open] summary::after{content:"접기"}
     return out;
   }
 
-  g.DL = { CU, PR, ME, TA, DIMS, DIMNAME, DIMCATS, PRN, DAY, MEALNAME, FOODS, DEFAULTS, startOfDay, daysAgo, weekStart, defaultDayType, autoMeal, tsFor, mealFromFood, parseLog, stats, heatLevel, todayTotals, cheatsThisWeek, heavySatThisWeek, budget, recommend, demoMeals, findFood, clamp, TEAMCHIPS, parseTeamText, typeOf, placeFromCategory, catOf, PLACE_CHIPS, tsOn, scaleMeal, dayLights, dayTotals, mealLight, LABEL, planSettings, PLANNAME };
+  g.DL = { CU, PR, ME, TA, DIMS, DIMNAME, DIMCATS, PRN, DAY, MEALNAME, FOODS, DEFAULTS, startOfDay, daysAgo, weekStart, defaultDayType, autoMeal, tsFor, mealFromFood, parseLog, stats, heatLevel, todayTotals, cheatsThisWeek, heavySatThisWeek, budget, recommend, demoMeals, findFood, clamp, TEAMCHIPS, parseTeamText, typeOf, placeFromCategory, catOf, CATNAMES, PLACE_CHIPS, tsOn, scaleMeal, dayLights, dayTotals, mealLight, LABEL, planSettings, PLANNAME };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -844,7 +859,7 @@ details[open] summary::after{content:"접기"}
   const effSt = (dayTs) => D.planSettings(S.settings, planOf(dayTs));
   const S = {
     mode: 'diet', meal: D.autoMeal(Date.now()), setting: 'any', dayType: D.defaultDayType(Date.now()), ov: null, seed: 0,
-    meals: [], demoMeals: D.demoMeals(Date.now()), demo: true, team: { on: false, chips: {} }, skip: [], more: false, teamType: null, settings: Object.assign({}, D.DEFAULTS), store: 'loading', loaded: false, last: null, log: { day: D.startOfDay(Date.now()), meal: D.autoMeal(Date.now()), port: 1, set: false }, pick: null, pickMode: false, plans: {}, hist: D.startOfDay(Date.now()), place: null, placeOpen: false, placeRes: null, placeBusy: false,
+    meals: [], demoMeals: D.demoMeals(Date.now()), demo: true, team: { on: false, chips: {} }, skip: [], cats: [], more: false, teamType: null, settings: Object.assign({}, D.DEFAULTS), store: 'loading', loaded: false, last: null, log: { day: D.startOfDay(Date.now()), meal: D.autoMeal(Date.now()), port: 1, set: false }, pick: null, pickMode: false, plans: {}, hist: D.startOfDay(Date.now()), place: null, placeOpen: false, placeRes: null, placeBusy: false,
   };
   let mealsCol = null, setDoc = null;
   const M = () => (S.demo ? S.demoMeals : S.meals);
@@ -928,7 +943,7 @@ details[open] summary::after{content:"접기"}
   }
   function setRating(m, v) { m.rating = m.rating === v ? null : v; saveMeal(m); renderAll(); }
   function removeMeal(m) { S.meals = S.meals.filter((x) => x.id !== m.id); dropMeal(m); renderAll(); }
-  function eatRec(f) { const m = D.mealFromFood(f, S.meal, Date.now(), 'rec'); if (S.team.on && S.meal === 'l') m.team = true; if (S.place && S.place.name) m.place = S.place.name; S.place = null; S.placeOpen = false; S.placeRes = null; S.skip = []; addMeals([m]); toast(f.name + ' 기록했어요'); }
+  function eatRec(f) { const m = D.mealFromFood(f, S.meal, Date.now(), 'rec'); if (S.team.on && S.meal === 'l') m.team = true; if (S.place && S.place.name) m.place = S.place.name; S.place = null; S.placeOpen = false; S.placeRes = null; S.skip = []; S.cats = []; addMeals([m]); toast(f.name + ' 기록했어요'); }
   function skipFood(f) { S.skip.push(f.name); renderRecs(); toast(f.name + '은(는) 빼고 다시 골랐어요'); }
 
   async function estimate(name) {
@@ -1170,16 +1185,28 @@ details[open] summary::after{content:"접기"}
       el('div', { class: 'logform' }, inp, hasKey ? el('button', { class: 'btn', type: 'button', onclick: doSearch }, '검색') : null, el('button', { class: 'btn ghost', type: 'button', onclick: () => { S.placeOpen = false; S.placeRes = null; renderRecs(); } }, '닫기')),
       status, resBox, el('span', { class: 'sub', text: '식당 종류를 직접 고르기' }), chips);
   }
+  function catPanel() {
+    const d0 = D.startOfDay(Date.now()), ate = new Set(M().filter((m) => m.meal !== 's' && m.ts >= d0 && m.ts < d0 + 86400000).map((m) => D.catOf(m)));
+    const names = D.CATNAMES.filter((c) => c !== '샐러드·포케' || S.mode === 'diet');
+    const chips = names.map((c) => {
+      const on = S.cats.includes(c);
+      return el('button', { type: 'button', class: 'tchip' + (on ? ' plus' : '') + (!on && ate.has(c) && !S.cats.length ? ' dim' : ''), 'aria-pressed': String(on), 'aria-label': c + (ate.has(c) ? ', 오늘 먹음' : ''),
+        onclick: () => { S.cats = on ? S.cats.filter((x) => x !== c) : S.cats.concat(c); S.seed = 0; S.skip = []; renderRecs(); } }, c + (ate.has(c) ? ' · 먹음' : ''));
+    });
+    if (S.cats.length) chips.push(el('button', { type: 'button', class: 'tchip ghostchip', onclick: () => { S.cats = []; renderRecs(); } }, '전체 보기'));
+    return el('div', { class: 'catbar' }, el('span', { class: 'sub', text: S.cats.length ? '고른 분류만 추천해요 (' + S.cats.length + '개)' : '먹고 싶은 분류를 고르면 그것만 추천해요. 안 고르면 전체에서 골라요.' }), el('div', { class: 'tchips', role: 'group', 'aria-label': '먹고 싶은 분류' }, chips));
+  }
   function renderRecs() {
     const teamAvail = S.meal === 'l', teamOn = teamAvail && S.team.on;
-    const r = D.recommend({ mode: S.mode, meal: S.meal, setting: S.setting, meals: M(), now: Date.now(), settings: effSt(Date.now()), dayType: S.dayType, seed: S.seed, teamOn, team: S.team.chips, exclude: S.skip, typeFilter: S.teamType, place: S.place, n: S.more ? 15 : 3 });
+    const r = D.recommend({ mode: S.mode, meal: S.meal, setting: S.setting, meals: M(), now: Date.now(), settings: effSt(Date.now()), dayType: S.dayType, seed: S.seed, wantCats: S.cats, teamOn, team: S.team.chips, exclude: S.skip, typeFilter: S.teamType, place: S.place, n: S.more ? 15 : 3 });
     S.last = r;
     const host = $('#recCard'); host.replaceChildren();
     const mealSel = el('div', { class: 'seg', role: 'group', 'aria-label': '끼니' });
-    seg(mealSel, MEALS, S.meal, (k) => { S.meal = k; S.place = null; S.placeRes = null; resetPick(); $('#logTeam').checked = S.team.on && k === 'l'; renderAll(); });
+    seg(mealSel, MEALS, S.meal, (k) => { S.meal = k; S.cats = []; S.place = null; S.placeRes = null; resetPick(); $('#logTeam').checked = S.team.on && k === 'l'; renderAll(); });
     const setSel = el('select', { class: 'sel', 'aria-label': '식사 상황', onchange: (e) => { S.setting = e.target.value; resetPick(); renderAll(); } }, SETTINGS.map(([k, l]) => el('option', { value: k, selected: k === S.setting }, l)));
     const teamBtn = teamAvail ? el('button', { class: 'btn small tbtn', type: 'button', 'aria-pressed': String(S.team.on), onclick: () => { S.team.on = !S.team.on; resetPick(); $('#logTeam').checked = S.team.on; renderRecs(); } }, '팀 점심') : null;
     host.append(el('div', { class: 'card-h' }, el('h2', null, D.MEALNAME[S.meal] + (teamOn ? ' 팀 점심 추천' : ' 추천')), el('div', { class: 'ctl' }, teamBtn, mealSel, setSel)));
+    if (S.meal !== 's') host.append(catPanel());
     if (S.meal === 'l' || S.meal === 'd') host.append(placePanel());
     if (teamOn) host.append(teamPanel(r));
     if (!r.picks.length) host.append(el('p', { class: 'empty', text: '조건에 맞는 메뉴가 없어요. 제외한 종류를 줄이거나 "없어요" 목록을 초기화해 보세요.' }));
@@ -1188,6 +1215,7 @@ details[open] summary::after{content:"접기"}
     const notes = [];
     if (r.limitReached) notes.push('이번 주 치팅 한도에 도달해서 가벼운 메뉴 위주로 골랐어요.');
     if (r.placeNote) notes.push(r.placeNote);
+    if (r.wantNote) notes.push(r.wantNote);
     if (r.dayNote) notes.push(r.dayNote);
     if (r.relaxed) notes.push('고른 상황에 맞는 메뉴가 적어서 다른 상황의 메뉴도 포함했어요.');
     if (teamOn && S.setting === 'any') notes.push('팀 점심은 외식 메뉴 기준이에요.');
